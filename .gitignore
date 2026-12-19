@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.env
+data/uploads/
+data/index/
+data/chunks/
+data/library.json
+*.pyc
+.streamlit/secrets.toml
