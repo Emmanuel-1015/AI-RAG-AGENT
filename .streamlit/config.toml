@@ -1,8 +1,8 @@
 [theme]
-primaryColor = "#84033A"
-backgroundColor = "#F4F6F8"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#102033"
+primaryColor = "#84033A" #Maroon
+backgroundColor = "#F4F6F8" # Greyish-Tone White
+secondaryBackgroundColor = "#FFFFFF" #Pure White
+textColor = "#102033" #Midnight-Navy 
 font = "sans serif"
 
 [browser]
