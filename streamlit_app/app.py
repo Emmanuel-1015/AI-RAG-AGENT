@@ -47,9 +47,53 @@ def _status(force: bool = False):
     return info, docs, error
 
 
-def _render_md(text: str) -> str:
-    rendered = markdown.markdown(html.escape(text or ""), extensions=["extra", "nl2br"])
-    return f'<div class="answer-card prose">{rendered}</div>'
+def _with_visible_citations(text: str, citations: list[dict] | None) -> tuple[str, list[tuple[str, str]], list[dict]]:
+    """Replace internal ids in the answer, and keep every passage for the cards below it."""
+    original = text or ""
+    updated = original
+    pills: list[tuple[str, str]] = []
+    ranked = sorted(
+        [item for item in (citations or []) if item.get("chunk_id")],
+        key=lambda item: len(item["chunk_id"]),
+        reverse=True,
+    )
+    for index, item in enumerate(ranked):
+        chunk_id = item["chunk_id"]
+        if chunk_id not in updated:
+            continue
+        token = f"CITEHOLDER{index}END"
+        label = f"{item.get('filename') or 'Document'}, page {int(item.get('page') or 0)}"
+        updated = updated.replace(f"[{chunk_id}]", token)
+        updated = updated.replace(f"({chunk_id})", token)
+        updated = updated.replace(f"`{chunk_id}`", token)
+        updated = updated.replace(chunk_id, token)
+        pills.append((token, label))
+    shown: list[dict] = []
+    for item in citations or []:
+        copy = dict(item)
+        chunk_id = copy.get("chunk_id") or ""
+        if copy.get("cited") or (chunk_id and chunk_id in original):
+            copy["cited"] = True
+        shown.append(copy)
+    shown.sort(key=lambda item: not item.get("cited"))
+    return updated, pills, shown
+
+
+def _render_md(text: str, citations: list[dict] | None = None, heading: str | None = None) -> str:
+    visible, pills, shown = _with_visible_citations(text, citations)
+    rendered = markdown.markdown(html.escape(visible), extensions=["extra", "nl2br"])
+    for token, label in pills:
+        rendered = rendered.replace(
+            token,
+            f'<span class="inline-cite">{html.escape(label)}</span>',
+        )
+    cards = ""
+    if heading and shown:
+        cards = (
+            f'<p class="passages-title">{html.escape(heading)}</p>'
+            + "".join(_citation_html(item) for item in shown)
+        )
+    return f'<div class="answer-card prose">{rendered}</div>{cards}'
 
 
 def _user_html(text: str) -> str:
@@ -265,8 +309,14 @@ def _chat(selected: list[str]) -> None:
         if message["role"] == "user":
             st.markdown(_user_html(message["content"]), unsafe_allow_html=True)
         else:
-            st.markdown(_render_md(message["content"]), unsafe_allow_html=True)
-            _citations(message.get("citations") or [], "Passages used")
+            content = message.get("content") or ""
+            citations = message.get("citations") or []
+            if content.strip() == "Topic not stated in the uploaded documents":
+                citations = []
+            st.markdown(
+                _render_md(content, citations, "Passages used" if citations else None),
+                unsafe_allow_html=True,
+            )
     with st.form("ask", clear_on_submit=True):
         question = st.text_area(
             "Question",
@@ -304,8 +354,10 @@ def _summary(selected: list[str]) -> None:
     result = st.session_state["summary"]
     if not result:
         return
-    st.markdown(_render_md(result["summary"]), unsafe_allow_html=True)
-    _citations(result["citations"], "Passages used")
+    st.markdown(
+        _render_md(result["summary"], result["citations"], "Passages used"),
+        unsafe_allow_html=True,
+    )
 
 
 def _flashcards(selected: list[str]) -> None:
@@ -332,11 +384,10 @@ def _flashcards(selected: list[str]) -> None:
     nonce = st.session_state["flash_nonce"]
     for index, card in enumerate(cards, start=1):
         st.markdown(f"**Card {index}**")
-        st.markdown(_render_md(card["question"]), unsafe_allow_html=True)
+        source = [card["citation"]] if card.get("citation") else []
+        st.markdown(_render_md(card["question"], source), unsafe_allow_html=True)
         if st.toggle("Show answer", key=f"card-{nonce}-{index}"):
-            st.markdown(_render_md(card["answer"]), unsafe_allow_html=True)
-            if card.get("citation"):
-                _citations([card["citation"]], "Source")
+            st.markdown(_render_md(card["answer"], source, "Source"), unsafe_allow_html=True)
 
 
 def _quiz(selected: list[str]) -> None:
@@ -411,7 +462,7 @@ def _contradictions(selected: list[str]) -> None:
     result = st.session_state["conflicts"]
     if not result:
         return
-    st.markdown(_render_md(result["summary"]), unsafe_allow_html=True)
+    st.markdown(_render_md(result["summary"], result["citations"]), unsafe_allow_html=True)
     for conflict in result["conflicts"]:
         left, right = st.columns(2)
         with left:
@@ -422,13 +473,16 @@ def _contradictions(selected: list[str]) -> None:
 
 
 def _claim(title: str, text: str, citation: dict | None) -> None:
+    visible, pills, _shown = _with_visible_citations(text, [citation] if citation else [])
+    for token, label in pills:
+        visible = visible.replace(token, label)
     source = ""
     if citation:
         source = (
             f'<p class="who">{html.escape(citation["filename"])} · page {int(citation["page"])}</p>'
         )
     st.markdown(
-        f'<article class="claim"><h4>{html.escape(title)}</h4><p>{html.escape(text)}</p>{source}</article>',
+        f'<article class="claim"><h4>{html.escape(title)}</h4><p>{html.escape(visible)}</p>{source}</article>',
         unsafe_allow_html=True,
     )
 

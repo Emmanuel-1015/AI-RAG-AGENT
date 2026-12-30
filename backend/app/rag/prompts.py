@@ -33,9 +33,11 @@ def chat_prompt(question: str, passages: list[Passage]) -> str:
         "Passages:\n"
         f"{format_passages(passages)}\n\n"
         f"Question: {question}\n\n"
-        "Answer the question in prose. Cite the passage ids you use. "
-        "If the passages do not contain the answer, say that in one sentence. "
-        "End with a final line in this exact form: CITED: id1, id2"
+        "Answer the question in prose only when the passages state the topic. "
+        "Cite the passage ids you use, then end with a final line in this exact form: "
+        "CITED: id1, id2\n"
+        "If the passages do not state the topic of the question, reply with exactly "
+        "NOT_STATED and nothing else. Do not cite any passage in that case."
     )
 
 

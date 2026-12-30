@@ -15,11 +15,14 @@ from backend.app.models.schemas import (
 )
 from backend.app.rag.llm import complete
 from backend.app.rag.parsing import (
+    citation_label,
     parse_cited_ids,
     parse_conflicts,
     parse_flashcards,
     parse_quiz,
+    replace_citation_ids,
     strip_cited_line,
+    topic_not_stated,
 )
 from backend.app.rag.prompts import (
     chat_prompt,
@@ -32,6 +35,8 @@ from backend.app.rag.sample import sample_passages
 from backend.app.rag.store import PaperIndex
 from backend.app.rag.types import Passage
 
+OFF_TOPIC_ANSWER = "Topic not stated in the uploaded documents"
+
 
 def answer_question(settings: Settings, question: str, document_ids: list[str] | None) -> ChatResponse:
     passages = _search(settings, question, document_ids, settings.top_k)
@@ -41,8 +46,11 @@ def answer_question(settings: Settings, question: str, document_ids: list[str] |
             citations=[],
         )
     raw = complete(settings, chat_prompt(question, passages))
+    if topic_not_stated(raw):
+        return ChatResponse(answer=OFF_TOPIC_ANSWER, citations=[])
     cited = parse_cited_ids(raw, _ids(passages))
-    return ChatResponse(answer=strip_cited_line(raw), citations=_citations(passages, cited))
+    answer = replace_citation_ids(strip_cited_line(raw), _labels(passages))
+    return ChatResponse(answer=answer, citations=_citations(passages, cited))
 
 
 def summarize(settings: Settings, document_ids: list[str], focus: str | None) -> SummaryResponse:
@@ -51,7 +59,8 @@ def summarize(settings: Settings, document_ids: list[str], focus: str | None) ->
         return SummaryResponse(summary="No text is stored for the selected documents.", citations=[])
     raw = complete(settings, summary_prompt(passages, focus))
     cited = parse_cited_ids(raw, _ids(passages))
-    return SummaryResponse(summary=strip_cited_line(raw), citations=_citations(passages, cited))
+    summary = replace_citation_ids(strip_cited_line(raw), _labels(passages))
+    return SummaryResponse(summary=summary, citations=_citations(passages, cited))
 
 
 def make_flashcards(settings: Settings, document_ids: list[str], focus: str | None) -> FlashcardsResponse:
@@ -60,10 +69,11 @@ def make_flashcards(settings: Settings, document_ids: list[str], focus: str | No
         return FlashcardsResponse(cards=[], raw="")
     raw = complete(settings, flashcard_prompt(passages, focus))
     by_id = {passage.chunk_id: passage for passage in passages}
+    labels = _labels(passages)
     cards = [
         Flashcard(
-            question=item["question"],
-            answer=item["answer"],
+            question=replace_citation_ids(item["question"], labels),
+            answer=replace_citation_ids(item["answer"], labels),
             citation=_one(item["source"]),
         )
         for item in parse_flashcards(raw, by_id)
@@ -77,10 +87,11 @@ def make_quiz(settings: Settings, document_ids: list[str], focus: str | None) ->
         return QuizResponse(questions=[], raw="")
     raw = complete(settings, quiz_prompt(passages, focus))
     by_id = {passage.chunk_id: passage for passage in passages}
+    labels = _labels(passages)
     questions = [
         QuizQuestion(
-            question=item["question"],
-            choices=item["choices"],
+            question=replace_citation_ids(item["question"], labels),
+            choices=[replace_citation_ids(choice, labels) for choice in item["choices"]],
             correct_index=item["correct_index"],
             citation=_one(item["source"]),
         )
@@ -102,10 +113,11 @@ def find_contradictions(
     raw = complete(settings, contradiction_prompt(passages, focus))
     by_id = {passage.chunk_id: passage for passage in passages}
     found, note = parse_conflicts(raw, by_id)
+    labels = _labels(passages)
     conflicts = [
         Conflict(
-            claim_a=item["claim_a"],
-            claim_b=item["claim_b"],
+            claim_a=replace_citation_ids(item["claim_a"], labels),
+            claim_b=replace_citation_ids(item["claim_b"], labels),
             citation_a=_one(item["source_a"]),
             citation_b=_one(item["source_b"]),
         )
@@ -141,6 +153,10 @@ def _study_passages(settings: Settings, document_ids: list[str], focus: str | No
 
 def _ids(passages: list[Passage]) -> set[str]:
     return {passage.chunk_id for passage in passages}
+
+
+def _labels(passages: list[Passage]) -> dict[str, str]:
+    return {passage.chunk_id: citation_label(passage.filename, passage.page) for passage in passages}
 
 
 def _one(passage: Passage | None) -> Citation | None:

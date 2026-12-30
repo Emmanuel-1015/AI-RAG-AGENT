@@ -159,6 +159,20 @@ CSS = """
     color: #5C6B7A;
     font-size: 0.84rem;
   }
+  .inline-cite {
+    display: inline-block;
+    background: #E7F2FA;
+    color: #005BA5;
+    font-weight: 600;
+    border-radius: 999px;
+    padding: 0.05rem 0.45rem;
+    white-space: nowrap;
+  }
+  .passages-title {
+    color: #84033A;
+    font-weight: 600;
+    margin: 0.9rem 0 0.25rem;
+  }
   .cite {
     border-left: 4px solid #005BA5;
   }
