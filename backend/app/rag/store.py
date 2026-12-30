@@ -7,6 +7,10 @@ keeps the same metadata filters and is saved under the data directory.
 
 import logging
 
+from backend.app.windows_compat import prefer_pure_python_sqlalchemy
+
+prefer_pure_python_sqlalchemy()
+
 from llama_index.core import StorageContext, VectorStoreIndex, load_index_from_storage
 from llama_index.core.schema import MetadataMode, TextNode
 from llama_index.core.vector_stores import FilterOperator, MetadataFilter, MetadataFilters

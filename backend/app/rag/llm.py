@@ -2,6 +2,10 @@
 
 import logging
 
+from backend.app.windows_compat import prefer_pure_python_sqlalchemy
+
+prefer_pure_python_sqlalchemy()
+
 from llama_index.core.llms import ChatMessage
 from llama_index.llms.ollama import Ollama
 

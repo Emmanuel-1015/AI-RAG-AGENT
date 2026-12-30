@@ -14,6 +14,58 @@ def strip_cited_line(text: str) -> str:
     return "\n".join(lines).strip()
 
 
+_NOT_STATED_LINE = re.compile(r"(?i)^NOT_STATED\.?$")
+_REFUSAL = re.compile(
+    r"(?i)\b("
+    r"do not contain|does not contain|don't contain|do not state|does not state|"
+    r"cannot be answered|can't be answered|not related to|"
+    r"not discussed|not covered|no information|nothing in the passages|"
+    r"passages do not|not in the passages|not in these passages"
+    r")\b"
+)
+
+
+def topic_not_stated(text: str) -> bool:
+    """True when the model was told the passages do not cover the question."""
+    if not text or not text.strip():
+        return False
+    body = strip_cited_line(text)
+    lines = [line.strip() for line in body.splitlines() if line.strip()]
+    if lines and (_NOT_STATED_LINE.fullmatch(lines[0]) or all(_NOT_STATED_LINE.fullmatch(line) for line in lines)):
+        return True
+    prose = re.sub(r"\[[A-Za-z0-9_-]+\]", " ", body)
+    prose = " ".join(prose.split())
+    if not prose or len(prose) > 240:
+        return False
+    return _REFUSAL.search(prose) is not None
+
+
+def citation_label(filename: str, page: int) -> str:
+    return f"{filename}, page {page}"
+
+
+def replace_citation_ids(text: str, labels: dict[str, str]) -> str:
+    """Swap passage ids such as a1b2c3d4p3n2 for a file name and page."""
+    if not text or not labels:
+        return text
+    updated = text
+    for chunk_id in sorted((key for key in labels if key), key=len, reverse=True):
+        label = f"({labels[chunk_id]})"
+        updated = updated.replace(f"[{chunk_id}]", label)
+        updated = updated.replace(f"({chunk_id})", label)
+        updated = updated.replace(f"`{chunk_id}`", label)
+        updated = updated.replace(chunk_id, label)
+    updated = re.sub(
+        r"\[\s*((?:\([^)]*\)\s*,?\s*)+)\]",
+        lambda match: " ".join(re.findall(r"\([^)]*\)", match.group(0))),
+        updated,
+    )
+    updated = re.sub(r"\(\(([^()]+)\)\)", r"(\1)", updated)
+    updated = re.sub(r"[ \t]{2,}", " ", updated)
+    updated = re.sub(r" +([.,;:])", r"\1", updated)
+    return updated.strip()
+
+
 def parse_cited_ids(text: str, known_ids: set[str]) -> list[str]:
     found: list[str] = []
     for match in _CITE_RE.finditer(text):
@@ -24,6 +76,11 @@ def parse_cited_ids(text: str, known_ids: set[str]) -> list[str]:
     ordered: list[str] = []
     for chunk_id in found:
         if chunk_id in known_ids and chunk_id not in ordered:
+            ordered.append(chunk_id)
+    for chunk_id in sorted(known_ids, key=len, reverse=True):
+        if chunk_id in ordered:
+            continue
+        if re.search(rf"(?<![\w]){re.escape(chunk_id)}(?![\w])", text):
             ordered.append(chunk_id)
     return ordered
 
